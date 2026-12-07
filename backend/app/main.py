@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="ScamShield AI API", version="0.1.0", description="Transparent heuristic scanning; not a trained or reputation model.")
@@ -153,7 +153,11 @@ async def scan_upload(file: UploadFile=File(...), kind: str=Form("document")):
             from PIL import Image
             image=Image.open(io.BytesIO(data)); image.verify(); image=Image.open(io.BytesIO(data))
             if image.width*image.height>25_000_000: raise HTTPException(413,"Image dimensions exceed 25 megapixels")
-            notes.append("Image validated. OCR is not configured; text extraction was not performed.")
+            try:
+                import pytesseract
+                text = pytesseract.image_to_string(image)[:30000]
+            except Exception:
+                notes.append("Image validated. OCR is unavailable in this runtime; image text was not extracted.")
             try:
                 from pyzbar.pyzbar import decode
                 image=Image.open(io.BytesIO(data))
@@ -165,3 +169,15 @@ async def scan_upload(file: UploadFile=File(...), kind: str=Form("document")):
     res["upload"]={"filename":name,"bytes":len(data),"extracted_text_chars":len(text),"notes":notes or (["No extractable text found."] if not text else [])}
     # No input bytes are persisted, returned or logged.
     return res
+
+@app.get("/{path:path}", include_in_schema=False)
+async def serve_frontend(path: str):
+    root = Path("dist").resolve()
+    if not root.is_dir():
+        raise HTTPException(404, "Frontend build is not present")
+    candidate = (root / path).resolve()
+    if candidate != root and root not in candidate.parents:
+        raise HTTPException(404, "Not found")
+    if candidate.is_file():
+        return FileResponse(candidate)
+    return FileResponse(root / "index.html")
