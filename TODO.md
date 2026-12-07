@@ -1,0 +1,14 @@
+# ScamShield AI delivery status
+
+- [ ] Public site and responsive design — Deliver homepage with “One Platform. Multiple Threats. Smarter Protection.” and the supplied subheading; six feature sections; how-it-works, benefits, sample demo, FAQ, footer; About, Features, How It Works, Cyber Safety, Login, Register and Forgot Password routes; clean white/navy/blue responsive accessible visual system.
+- [ ] Accounts and protected application — Register, login, logout, password reset, profile, persistent sessions and protected routes; honor the requested Supabase Auth provider without substituting an unconfigured identity source.
+- [ ] Dashboard, history and privacy — Use actual backend data for total scans, threats, safe results, recent activity, threat distribution, quick scans and safety recommendations; store profiles, scan metadata/results/indicators/extracted URLs/report references/settings under Row Level Security; do not expose another user's scans; avoid unnecessary original-content retention.
+- [ ] URL scanner — Validate URL syntax, extract URL features, apply model or explicitly labelled transparent heuristic checks, and show evidence/classification without automatically opening the destination.
+- [ ] Email scanner — Accept pasted content and `.eml` uploads; analyze sender/reply-to where available, extract URLs, classify phishing/spam with explained indicators.
+- [ ] Message scanner — Accept text, identify scam phrases, suspicious URLs, OTP/payment/impersonation indicators, and explain findings.
+- [ ] Image scanner — Accept JPG/PNG/WEBP uploads with limits; OCR text and QR where dependencies exist; analyze extracted text/links and explain suspicious evidence; do not claim general deepfake detection.
+- [ ] QR scanner — Decode uploaded QR images, display destination as inert text, and reuse URL analysis without opening it.
+- [ ] Document scanner — Accept PDF and supported documents, safely extract text/URLs, and reuse detection modules without executing uploaded content.
+- [ ] Evidence-based reports — Show score 0–100, configurable bands Low 0–24, Moderate 25–49, High 50–74, Critical 75–100; separate model confidence, explain each indicator, recommended action and timestamp; PDF report; state low risk does not guarantee safety.
+- [ ] Security and integrations — Validate uploads/types/sizes, randomize temp filenames, authenticate protected APIs, apply rate limits, prevent SSRF, parse files safely, never auto-open URLs, keep secrets server-side; provide SQL schema/RLS and setup/deployment instructions; identify integrations needing configuration.
+- [ ] Documentation and final status report — Provide local setup and deployment instructions, distinguish fully working, partially working and unconfigured functionality, and state any missing provider credentials honestly.
