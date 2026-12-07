@@ -1,0 +1,1 @@
+"""ScamShield API application package."""

@@ -10,6 +10,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
+from .ai import classify_text
 
 app = FastAPI(title="ScamShield AI API", version="0.1.0", description="Transparent heuristic scanning; not a trained or reputation model.")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
@@ -22,6 +23,7 @@ URGENCY = re.compile(r"(?i)\b(urgent|immediately|act now|within 24 hours|suspend
 CREDENTIALS = re.compile(r"(?i)\b(password|log\s*in|sign\s*in|verify (?:your )?account|reset your password|one.time password|\botp\b|security code)\b")
 PAYMENT = re.compile(r"(?i)\b(gift ?card|crypto(?:currency)?|bitcoin|wire transfer|bank transfer|pay(?:ment)? now|processing fee|wallet address)\b")
 IMPERSONATION = re.compile(r"(?i)\b(ceo|boss|your manager|customs|tax authority|police|support team|help ?desk|account department)\b")
+VIOLENT_THREAT = re.compile(r"(?i)\b(?:i(?:'ll| will| am going to| want to)\s+(?:kill|hurt|shoot|stab|attack|beat)\s+(?:you|him|her|them)|(?:kill|hurt|shoot|stab|attack|beat)\s+(?:you|him|her|them))\b")
 
 class ScanIn(BaseModel):
     content: str = Field(min_length=1, max_length=30000)
@@ -69,6 +71,8 @@ def inspect_url(raw: str) -> list[dict]:
 
 def scan_content(text: str, kind: str) -> dict:
     found=[]
+    if VIOLENT_THREAT.search(text):
+        found.append({"code":"violent_threat_language","title":"Direct violent-threat language","detail":"The text contains a direct statement about harming a person. This flags wording only; it cannot determine credibility, intent, or immediacy.","points":95})
     for regex, code, title, detail, pts in [
         (URGENCY,"urgency","Urgency or threat language","The text pressures the reader to act quickly or fear account suspension.",15),
         (CREDENTIALS,"credentials","Credential or verification request","The text mentions account credentials, verification, passwords, or a one-time code.",22),
@@ -88,13 +92,38 @@ def scan_content(text: str, kind: str) -> dict:
         if key not in seen: seen.add(key); unique.append(f)
     score=min(100,sum(int(x["points"]) for x in unique))
     band="Low" if score<25 else "Moderate" if score<50 else "High" if score<75 else "Critical"
-    action="Do not click links or share codes/payments. Verify through a known official channel." if score>=50 else "Pause before acting. Independently verify the sender and destination." if score>=25 else "No strong heuristic indicators found. This does not guarantee the content is safe; verify independently."
+    action="If you believe someone may be in immediate danger, contact local emergency services or a trusted safety professional. Preserve the message and do not confront the sender alone." if any(x["code"]=="violent_threat_language" for x in unique) else "Do not click links or share codes/payments. Verify through a known official channel." if score>=50 else "Pause before acting. Independently verify the sender and destination." if score>=25 else "No strong heuristic indicators found. This does not guarantee the content is safe; verify independently."
     return {"id":secrets.token_hex(8),"kind":kind,"score":score,"category":band,"confidence":min(95,50+len(unique)*7),"confidence_label":"Heuristic signal coverage (not probability of fraud)","indicators":unique,"urls":urls,"recommendation":action,"timestamp":datetime.now(timezone.utc).isoformat(),"method":"Transparent heuristic checks; no trained model or external reputation lookup.","caution":"A low risk score does not guarantee safety. This tool can miss new or targeted scams."}
 
+def add_ai_analysis(result: dict, text: str) -> dict:
+    """Augment heuristics; model failure falls back transparently, and cannot lower severe rule hits."""
+    ai = classify_text(text)
+    if ai is None:
+        result["ai_status"] = "unavailable_fallback"
+        result["method"] = "Transparent heuristic checks; AI service unavailable, so the result uses the labelled heuristic fallback."
+        return result
+    result["ai_status"] = "completed"
+    result["ai_model"] = ai["model"]
+    result["ai_summary"] = ai["summary"]
+    result["risk_type"] = ai["risk_type"]
+    result["indicators"].extend(ai["indicators"])
+    result["score"] = max(result["score"], ai["score"], 95 if ai["risk_type"] == "violent_threat" else 0)
+    result["category"] = "Low" if result["score"] < 25 else "Moderate" if result["score"] < 50 else "High" if result["score"] < 75 else "Critical"
+    result["confidence"] = ai["confidence"]
+    result["confidence_label"] = "AI classification confidence (not probability of safety)"
+    result["method"] = f"AI-assisted classification plus transparent heuristics ({ai['model']}); not a guarantee or threat-intelligence lookup."
+    if ai["risk_type"] == "violent_threat" or any(x["code"] == "violent_threat_language" for x in result["indicators"]):
+        result["recommendation"] = "If you believe someone may be in immediate danger, contact local emergency services or a trusted safety professional. Preserve the message and do not confront the sender alone."
+    elif result["score"] >= 50:
+        result["recommendation"] = "Do not click links or share codes/payments. Verify through a known official channel."
+    elif result["score"] >= 25:
+        result["recommendation"] = "Pause before acting. Independently verify the sender and destination."
+    return result
+
 @app.get("/api/health")
-def health(): return {"status":"ok","detection":"transparent heuristics","auth":"not configured","persistence":"not configured"}
+def health(): return {"status":"ok","detection":"AI-assisted with heuristic fallback","ai_configured":bool(os.environ.get("MANUS_API_URL") and os.environ.get("MANUS_API_KEY")),"auth":"not configured","persistence":"not configured"}
 @app.post("/api/scan/url")
-def scan_url(body: ScanIn): return scan_content(body.content.strip(), "url")
+def scan_url(body: ScanIn): return add_ai_analysis(scan_content(body.content.strip(), "url"), body.content.strip())
 @app.post("/api/scan/{kind}")
 def scan_text(kind: str, body: ScanIn):
     if kind not in {"email","message"}: raise HTTPException(404,"Unknown scanner type")
@@ -118,8 +147,8 @@ def scan_text(kind: str, body: ScanIn):
         result["email_headers"]={"from":str(sender) if sender else None,"reply_to":str(reply) if reply else None,"subject":str(parsed.get("Subject")) if parsed.get("Subject") else None}
         if sender and not sender.lower().startswith("<") and re.search(r"(?i)(gmail|outlook|yahoo)",sender) and re.search(r"(?i)(bank|microsoft|paypal|amazon|support)",sender): result["indicators"].append({"code":"brand_free_email","title":"Brand wording with consumer email provider","detail":"The display address mentions a brand while using a free-mail provider; verify independently.","points":12})
         result["score"]=min(100,sum(x["points"] for x in result["indicators"])); result["category"]="Low" if result["score"]<25 else "Moderate" if result["score"]<50 else "High" if result["score"]<75 else "Critical"
-        return result
-    return scan_content(text,"message")
+        return add_ai_analysis(result, text)
+    return add_ai_analysis(scan_content(text,"message"), text)
 
 ALLOWED={".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".webp":"image/webp",".pdf":"application/pdf",".eml":"message/rfc822",".txt":"text/plain",".docx":"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
 async def read_upload(file: UploadFile) -> bytes:
