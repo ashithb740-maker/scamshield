@@ -47,6 +47,7 @@ def inspect_url(raw: str) -> list[dict]:
     try:
         p=urlsplit(candidate)
         if p.scheme not in {"http", "https"} or not p.hostname: raise ValueError()
+        port = p.port
         host=p.hostname.lower().rstrip(".")
     except Exception:
         return [{"code":"invalid_url","title":"URL could not be parsed","detail":"The submitted text is not a complete HTTP or HTTPS URL. It was not opened.","points":20}]
@@ -61,7 +62,7 @@ def inspect_url(raw: str) -> list[dict]:
     if host.startswith("xn--") or ".xn--" in host: findings.append({"code":"punycode","title":"Internationalized domain encoding","detail":"The hostname contains punycode, which can be legitimate but may disguise lookalike characters.","points":17})
     if len(host)>45: findings.append({"code":"long_host","title":"Unusually long hostname","detail":"Long hostnames can make the actual domain harder to recognize.","points":10})
     if len(host.split("."))>=5: findings.append({"code":"many_subdomains","title":"Many hostname labels","detail":"Multiple subdomains can obscure the registrable domain.","points":8})
-    if p.port not in (None,80,443): findings.append({"code":"uncommon_port","title":"Uncommon web port","detail":"The URL uses a non-default HTTP(S) port.","points":12})
+    if port not in (None,80,443): findings.append({"code":"uncommon_port","title":"Uncommon web port","detail":"The URL uses a non-default HTTP(S) port.","points":12})
     if re.search(r"(?i)(login|verify|secure|account|update|wallet|password|invoice)",host): findings.append({"code":"sensitive_word_host","title":"Sensitive term in hostname","detail":"A sensitive keyword appears in the hostname; legitimate services may also use these words.","points":8})
     if len(raw)>160: findings.append({"code":"long_url","title":"Long URL","detail":"Long URLs can hide unexpected paths or query parameters.","points":6})
     return findings
