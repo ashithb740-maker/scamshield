@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from .ai import classify_text
 
-app = FastAPI(title="ScamShield AI API", version="0.1.0", description="Transparent heuristic scanning; not a trained or reputation model.")
+app = FastAPI(title="ScamShield AI API", version="0.1.0", description="Transparent heuristic scanning with optional server-side AI classification; no external reputation feed.")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
 MAX_BYTES = 10 * 1024 * 1024
 WINDOW, LIMIT = 60, 25
@@ -171,7 +171,7 @@ ALLOWED={".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".webp":"im
 async def read_upload(file: UploadFile) -> bytes:
     name=Path(file.filename or "upload").name
     ext=Path(name).suffix.lower()
-    if ext not in ALLOWED: raise HTTPException(415,"Supported: JPG, PNG, WEBP, PDF, EML, TXT, DOCX")
+    if ext not in ALLOWED: raise HTTPException(415,"Supported: JPG, PNG, WEBP, PDF, EML, TXT, MD, CSV, JSON, DOCX")
     data=await file.read(MAX_BYTES+1)
     if not data or len(data)>MAX_BYTES: raise HTTPException(413,"File must be between 1 byte and 10 MiB")
     return data
